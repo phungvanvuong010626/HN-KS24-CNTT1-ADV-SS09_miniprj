@@ -8,7 +8,7 @@ const USAGE = [
   '  node src/app.js delete <mã khoản chi>                          xóa một khoản chi của tháng này',
 ];
 
-const { readData } = require('./store');
+const { readData, writeData } = require('./store');
 const { today, isDate, formatDate } = require('./dates');
 const { formatNumber, formatMoney } = require('./format');
 
@@ -76,7 +76,33 @@ function total(args) {
   return { code: 0, lines };
 }
 
-const COMMANDS = { list, total };
+// add <ngày> <số tiền> <mã danh mục> [ghi chú]: ghi một khoản chi (hợp đồng mục 3.1).
+function add(args) {
+  if (args.length < 3) {
+    return { code: 1, errors: ['Cách dùng: node src/app.js add <ngày> <số tiền> <mã danh mục> [ghi chú]'] };
+  }
+  const [date, amountText, categoryInput, ...noteWords] = args;
+  if (!isDate(date)) return { code: 1, errors: [`Ngày không hợp lệ: ${date}`] };
+  if (date > today()) return { code: 1, errors: [`Không ghi khoản chi cho ngày sau hôm nay: ${formatDate(date)}`] };
+  if (!/^\d+$/.test(amountText) || Number(amountText) === 0) {
+    return { code: 1, errors: [`Số tiền không hợp lệ: ${amountText}`] };
+  }
+  const category = findCategory(readData('categories'), categoryInput);
+  if (!category) return { code: 1, errors: [`Không có danh mục ${String(categoryInput).trim()}`] };
+
+  const transactions = readData('transactions');
+  const maxNumber = transactions.reduce((max, t) => {
+    const m = /^GD(\d+)$/i.exec(String(t.code));
+    return m ? Math.max(max, Number(m[1])) : max;
+  }, 0);
+  const code = 'GD' + String(maxNumber + 1).padStart(3, '0');
+  const amount = Number(amountText);
+  transactions.push({ code, date, amount, category: category.code, note: noteWords.join(' ') });
+  writeData('transactions', transactions);
+  return { code: 0, lines: [`Đã thêm ${code}: ${formatDate(date)}, ${category.name}, ${formatMoney(amount)}`] };
+}
+
+const COMMANDS = { add, list, total };
 
 // Chạy một lệnh. params: mảng chữ sau "node src/app.js", ví dụ ['list', '2026-12'].
 // Trả { code: mã thoát, lines: các dòng in ra màn hình (console.log), errors: các dòng báo lỗi (console.error) }.
