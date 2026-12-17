@@ -8,11 +8,60 @@ const USAGE = [
   '  node src/app.js delete <mã khoản chi>                          xóa một khoản chi của tháng này',
 ];
 
+const { readData } = require('./store');
+const { today, isDate, formatDate } = require('./dates');
+const { formatMoney } = require('./format');
+
+// parseMonth('2026-11') -> { month: '2026-11' }; parseMonth('12-2026') -> { error: 'Tháng không hợp lệ: 12-2026' }.
+// Không có arg thì lấy tháng của hôm nay.
+function parseMonth(arg) {
+  if (arg === undefined) return { month: today().slice(0, 7) };
+  if (/^\d{4}-\d{2}$/.test(arg) && isDate(arg + '-01')) return { month: arg };
+  return { error: `Tháng không hợp lệ: ${arg}` };
+}
+
+// Tìm danh mục theo mã gõ vào: bỏ khoảng trắng hai đầu, không phân biệt hoa thường. Không có thì undefined.
+function findCategory(categories, input) {
+  const key = String(input).trim().toLowerCase();
+  return categories.find((c) => c.code.toLowerCase() === key);
+}
+
+// list [YYYY-MM]: các khoản chi của một tháng (hợp đồng mục 3.2).
+function list(args) {
+  const parsed = parseMonth(args[0]);
+  if (parsed.error) return { code: 1, errors: [parsed.error] };
+  const { month } = parsed;
+
+  const categories = readData('categories');
+  const items = readData('transactions')
+    .filter((t) => t.date.slice(0, 7) === month)
+    .sort((a, b) => (a.date === b.date ? a.code.localeCompare(b.code) : a.date.localeCompare(b.date)));
+
+  if (items.length === 0) {
+    const [year, mm] = month.split('-');
+    return { code: 0, lines: [`Tháng ${mm}/${year} chưa có khoản chi nào`] };
+  }
+
+  const lines = items.map((t) => {
+    const category = findCategory(categories, t.category);
+    const name = category ? category.name : t.category;
+    const ddmm = formatDate(t.date).slice(0, 5);
+    return `${t.code} | ${ddmm} | ${name} | ${formatMoney(t.amount)} | ${t.note || '-'}`;
+  });
+  const sum = items.reduce((acc, t) => acc + t.amount, 0);
+  lines.push(`Tổng: ${formatMoney(sum)} (${items.length} khoản)`);
+  return { code: 0, lines };
+}
+
+const COMMANDS = { list };
+
 // Chạy một lệnh. params: mảng chữ sau "node src/app.js", ví dụ ['list', '2026-12'].
 // Trả { code: mã thoát, lines: các dòng in ra màn hình (console.log), errors: các dòng báo lỗi (console.error) }.
-// Chưa làm lệnh nào: lệnh nào cũng trả cách dùng, mã thoát 1.
 function run(params) {
-  return { code: 1, errors: USAGE };
+  const [name, ...args] = params;
+  const command = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined;
+  if (!command) return { code: 1, errors: USAGE };
+  return command(args);
 }
 
 if (require.main === module) {
