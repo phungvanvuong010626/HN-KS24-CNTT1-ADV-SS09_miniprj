@@ -10,7 +10,7 @@ const USAGE = [
 
 const { readData } = require('./store');
 const { today, isDate, formatDate } = require('./dates');
-const { formatMoney } = require('./format');
+const { formatNumber, formatMoney } = require('./format');
 
 // parseMonth('2026-11') -> { month: '2026-11' }; parseMonth('12-2026') -> { error: 'Tháng không hợp lệ: 12-2026' }.
 // Không có arg thì lấy tháng của hôm nay.
@@ -53,7 +53,30 @@ function list(args) {
   return { code: 0, lines };
 }
 
-const COMMANDS = { list };
+// total [YYYY-MM]: tổng theo danh mục so với hạn mức (hợp đồng mục 3.3).
+function total(args) {
+  const parsed = parseMonth(args[0]);
+  if (parsed.error) return { code: 1, errors: [parsed.error] };
+  const { month } = parsed;
+
+  const categories = readData('categories');
+  const items = readData('transactions').filter((t) => t.date.slice(0, 7) === month);
+
+  const lines = categories.map((c) => {
+    const spent = items
+      .filter((t) => String(t.category).trim().toLowerCase() === c.code.toLowerCase())
+      .reduce((acc, t) => acc + t.amount, 0);
+    // Nhân 100 trước để 107,5 không bị sai số rồi làm tròn lên 108.
+    const percent = Math.round((spent * 100) / c.limit);
+    const over = spent > c.limit ? ' vượt hạn mức' : '';
+    return `${c.name}: ${formatNumber(spent)} / ${formatMoney(c.limit)} (${percent}%)${over}`;
+  });
+  const sum = items.reduce((acc, t) => acc + t.amount, 0);
+  lines.push(`Tổng: ${formatMoney(sum)}`);
+  return { code: 0, lines };
+}
+
+const COMMANDS = { list, total };
 
 // Chạy một lệnh. params: mảng chữ sau "node src/app.js", ví dụ ['list', '2026-12'].
 // Trả { code: mã thoát, lines: các dòng in ra màn hình (console.log), errors: các dòng báo lỗi (console.error) }.
