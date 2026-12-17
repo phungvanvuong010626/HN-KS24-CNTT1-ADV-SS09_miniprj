@@ -6,6 +6,7 @@ const USAGE = [
   '  node src/app.js list [YYYY-MM]                                 các khoản chi của tháng',
   '  node src/app.js total [YYYY-MM]                                tổng theo danh mục so với hạn mức',
   '  node src/app.js delete <mã khoản chi>                          xóa một khoản chi của tháng này',
+  '  node src/app.js remain [mã danh mục]                           số tiền còn được tiêu tháng này',
 ];
 
 const { readData, writeData } = require('./store');
@@ -131,8 +132,16 @@ function remainLine(label, limit, spent, daysLeft) {
   return `${label}: còn ${formatMoney(left)}, ${formatMoney(perDay)}/ngày`;
 }
 
-// remain: số tiền còn được tiêu tháng này (spec docs/specs/expenses.md). Tham số danh mục làm ở Task 6.
+// remain [mã danh mục]: số tiền còn được tiêu tháng này (spec docs/specs/expenses.md).
 function remain(args) {
+  if (args.length > 1) return { code: 1, errors: ['Cách dùng: node src/app.js remain [mã danh mục]'] };
+  const categories = readData('categories');
+  let only;
+  if (args.length === 1) {
+    only = findCategory(categories, args[0]);
+    if (!only) return { code: 1, errors: [`Không có danh mục ${String(args[0]).trim()}`] };
+  }
+
   const now = today();
   const month = now.slice(0, 7);
   // Một ngày chắc chắn ở tháng sau, lấy ngày 01 của tháng đó rồi lùi một ngày.
@@ -140,17 +149,21 @@ function remain(args) {
   const lastDay = addDays(nextMonthFirst, -1);
   const daysLeft = daysBetween(now, lastDay) + 1;
 
-  const categories = readData('categories');
   const items = readData('transactions').filter((t) => t.date.slice(0, 7) === month);
-
-  const lines = [`Còn ${daysLeft} ngày đến hết ${formatDate(lastDay)}`];
-  let totalLimit = 0;
-  for (const c of categories) {
-    const spent = items
+  const spentOf = (c) =>
+    items
       .filter((t) => String(t.category).trim().toLowerCase() === c.code.toLowerCase())
       .reduce((acc, t) => acc + t.amount, 0);
+
+  const lines = [`Còn ${daysLeft} ngày đến hết ${formatDate(lastDay)}`];
+  if (only) {
+    lines.push(remainLine(only.name, only.limit, spentOf(only), daysLeft));
+    return { code: 0, lines };
+  }
+  let totalLimit = 0;
+  for (const c of categories) {
     totalLimit += c.limit;
-    lines.push(remainLine(c.name, c.limit, spent, daysLeft));
+    lines.push(remainLine(c.name, c.limit, spentOf(c), daysLeft));
   }
   const allSpent = items.reduce((acc, t) => acc + t.amount, 0);
   lines.push(remainLine('Cả tháng', totalLimit, allSpent, daysLeft));
