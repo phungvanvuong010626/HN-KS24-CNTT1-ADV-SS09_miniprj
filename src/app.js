@@ -9,7 +9,7 @@ const USAGE = [
 ];
 
 const { readData, writeData } = require('./store');
-const { today, isDate, formatDate } = require('./dates');
+const { today, isDate, addDays, daysBetween, formatDate } = require('./dates');
 const { formatNumber, formatMoney } = require('./format');
 
 // parseMonth('2026-11') -> { month: '2026-11' }; parseMonth('12-2026') -> { error: 'Tháng không hợp lệ: 12-2026' }.
@@ -123,7 +123,41 @@ function remove(args) {
   return { code: 0, lines: [`Đã xóa ${item.code}`] };
 }
 
-const COMMANDS = { add, list, total, delete: remove };
+// Một dòng của remain: còn tiền thì in còn lại và mỗi ngày (làm tròn xuống tới nghìn đồng), vượt thì in số vượt.
+function remainLine(label, limit, spent, daysLeft) {
+  if (spent > limit) return `${label}: đã vượt ${formatMoney(spent - limit)}`;
+  const left = limit - spent;
+  const perDay = Math.floor(left / daysLeft / 1000) * 1000;
+  return `${label}: còn ${formatMoney(left)}, ${formatMoney(perDay)}/ngày`;
+}
+
+// remain: số tiền còn được tiêu tháng này (spec docs/specs/expenses.md). Tham số danh mục làm ở Task 6.
+function remain(args) {
+  const now = today();
+  const month = now.slice(0, 7);
+  // Một ngày chắc chắn ở tháng sau, lấy ngày 01 của tháng đó rồi lùi một ngày.
+  const nextMonthFirst = addDays(month + '-28', 4).slice(0, 7) + '-01';
+  const lastDay = addDays(nextMonthFirst, -1);
+  const daysLeft = daysBetween(now, lastDay) + 1;
+
+  const categories = readData('categories');
+  const items = readData('transactions').filter((t) => t.date.slice(0, 7) === month);
+
+  const lines = [`Còn ${daysLeft} ngày đến hết ${formatDate(lastDay)}`];
+  let totalLimit = 0;
+  for (const c of categories) {
+    const spent = items
+      .filter((t) => String(t.category).trim().toLowerCase() === c.code.toLowerCase())
+      .reduce((acc, t) => acc + t.amount, 0);
+    totalLimit += c.limit;
+    lines.push(remainLine(c.name, c.limit, spent, daysLeft));
+  }
+  const allSpent = items.reduce((acc, t) => acc + t.amount, 0);
+  lines.push(remainLine('Cả tháng', totalLimit, allSpent, daysLeft));
+  return { code: 0, lines };
+}
+
+const COMMANDS = { add, list, total, delete: remove, remain };
 
 // Chạy một lệnh. params: mảng chữ sau "node src/app.js", ví dụ ['list', '2026-12'].
 // Trả { code: mã thoát, lines: các dòng in ra màn hình (console.log), errors: các dòng báo lỗi (console.error) }.
