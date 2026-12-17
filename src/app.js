@@ -102,7 +102,28 @@ function add(args) {
   return { code: 0, lines: [`Đã thêm ${code}: ${formatDate(date)}, ${category.name}, ${formatMoney(amount)}`] };
 }
 
-const COMMANDS = { add, list, total };
+// delete <mã khoản chi>: xóa một khoản chi của tháng này (hợp đồng mục 3.4).
+// Tên hàm là remove vì delete là từ khóa của JavaScript.
+function remove(args) {
+  if (args.length < 1) return { code: 1, errors: ['Cách dùng: node src/app.js delete <mã khoản chi>'] };
+  const input = String(args[0]).trim();
+  const transactions = readData('transactions');
+  const index = transactions.findIndex((t) => String(t.code).toLowerCase() === input.toLowerCase());
+  if (index === -1) return { code: 1, errors: [`Không có khoản chi ${input}`] };
+
+  const item = transactions[index];
+  const itemMonth = item.date.slice(0, 7);
+  if (itemMonth !== today().slice(0, 7)) {
+    const [year, mm] = itemMonth.split('-');
+    return { code: 1, errors: [`Không xóa được ${item.code}: khoản chi tháng ${mm}/${year} đã chốt`] };
+  }
+
+  transactions.splice(index, 1);
+  writeData('transactions', transactions);
+  return { code: 0, lines: [`Đã xóa ${item.code}`] };
+}
+
+const COMMANDS = { add, list, total, delete: remove };
 
 // Chạy một lệnh. params: mảng chữ sau "node src/app.js", ví dụ ['list', '2026-12'].
 // Trả { code: mã thoát, lines: các dòng in ra màn hình (console.log), errors: các dòng báo lỗi (console.error) }.
